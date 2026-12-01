@@ -1,0 +1,122 @@
+#!/bin/bash
+# kb: control a ZSA keyboard with short commands. https://writewithout.ink/recipes/alfred-workflow/
+#
+#   kb layer 2           switch to layer 2 (layers count from 0)
+#   kb layer nav         switch by a name from LAYER_NAMES below
+#   kb color red         set every key to one color (a name or a hex code)
+#   kb key 12 blue       set one key (LED numbers: writewithout.ink/tools/led-map/)
+#   kb reset             put the normal lighting back
+#   kb brighter, kb dimmer
+#   kb "layer 1; dimmer" run several commands at once
+#   kb --ask             ask for a command in a small dialog (for a keyboard shortcut)
+
+KONTROLL="$HOME/.local/bin/kontroll"   # from `command -v kontroll`
+LAYER_NAMES="base=0 nav=1"             # your own names for layers, or leave empty
+
+color_hex() {
+  local c
+  c=$(printf '%s' "$1" | tr 'A-Z' 'a-z')
+  c="${c#\#}"
+  case "$c" in
+    red) echo ff0000 ;;     orange) echo ff6a00 ;;  yellow) echo ffd000 ;;
+    green) echo 00c853 ;;   teal) echo 00b3a6 ;;    blue) echo 0050ff ;;
+    purple) echo 8a2be2 ;;  pink) echo ff4fa3 ;;    white) echo ffffff ;;
+    off) echo 000000 ;;
+    *) [[ "$c" =~ ^[0-9a-f]{6}$ ]] && echo "$c" ;;
+  esac
+}
+
+layer_number() {
+  local pair
+  for pair in $LAYER_NAMES; do
+    if [[ "${pair%%=*}" == "$1" ]]; then echo "${pair#*=}"; return; fi
+  done
+  [[ "$1" =~ ^[0-9]+$ ]] && echo "$1"
+}
+
+# Runs Kontroll, keeping its error message if it fails. On a Mac, only one program
+# can have the keyboard open at a time, so if another Kontroll command has it, wait
+# a moment and try again.
+run() {
+  local out tries=0
+  until out=$("$KONTROLL" "$@" 2>&1); do
+    if [[ "$out" != *"exclusive access"* ]] || (( ++tries >= 10 )); then
+      messages+=("Kontroll: $out")
+      return 1
+    fi
+    sleep 0.2
+  done
+}
+
+ask() {
+  local hint="layer 2 · color red · key 12 blue · reset"
+  if command -v zenity > /dev/null; then zenity --entry --title="Keyboard" --text="$hint"
+  elif command -v kdialog > /dev/null; then kdialog --title "Keyboard" --inputbox "$hint"
+  elif command -v fuzzel > /dev/null; then fuzzel --dmenu --prompt-only "kb " < /dev/null
+  elif command -v wofi > /dev/null; then wofi --dmenu -p "kb" < /dev/null
+  elif command -v rofi > /dev/null; then rofi -dmenu -p "kb" < /dev/null
+  else return 2
+  fi
+}
+
+say() {
+  if [[ -n "$asked" ]] && command -v notify-send > /dev/null; then
+    notify-send "Keyboard" "$1"
+  else
+    echo "$1"
+  fi
+}
+
+asked=""
+input="$*"
+if [[ "$1" == "--ask" ]]; then
+  asked=1
+  input=$(ask)
+  case $? in
+    0) ;;
+    2) say "No dialog tool found. Install zenity, kdialog, fuzzel, wofi or rofi."; exit 1 ;;
+    *) exit 0 ;;   # cancelled
+  esac
+fi
+
+if [[ ! -x "$KONTROLL" ]]; then
+  say "Can't find Kontroll at $KONTROLL. Edit KONTROLL at the top of this script."
+  exit 1
+fi
+
+messages=()
+IFS=';' read -r -a parts <<< "$input"
+for part in "${parts[@]}"; do
+  read -r -a words <<< "$part"
+  [[ ${#words[@]} -gt 0 ]] || continue
+  cmd=$(printf '%s' "${words[0]}" | tr 'A-Z' 'a-z')
+  case "$cmd" in
+    layer)
+      n=$(layer_number "${words[1]}")
+      if [[ -z "$n" ]]; then messages+=("Unknown layer: ${words[1]}"); continue; fi
+      run set-layer --index "$n" && messages+=("Layer $n") ;;
+    color|colour)
+      hex=$(color_hex "${words[1]}")
+      if [[ -z "$hex" ]]; then messages+=("Unknown color: ${words[1]}"); continue; fi
+      run set-rgb-all --color "$hex" && messages+=("All keys $hex") ;;
+    key)
+      hex=$(color_hex "${words[2]}")
+      if ! [[ "${words[1]}" =~ ^[0-9]+$ ]] || [[ -z "$hex" ]]; then messages+=("Try: key 12 red"); continue; fi
+      run set-rgb --led "${words[1]}" --color "$hex" && messages+=("Key ${words[1]} $hex") ;;
+    reset)
+      run restore-rgb-leds && messages+=("Lighting restored") ;;
+    brighter)
+      run increase-brightness && messages+=("Brighter") ;;
+    dimmer)
+      run decrease-brightness && messages+=("Dimmer") ;;
+    *)
+      messages+=("Unknown command: ${words[0]}. Try layer, color, key, reset, brighter or dimmer.") ;;
+  esac
+done
+
+if [[ ${#messages[@]} -eq 0 ]]; then
+  say "Usage: kb layer 2 | color red | key 12 blue | reset | brighter | dimmer"
+  exit 1
+fi
+summary=$(printf '%s. ' "${messages[@]}")
+say "${summary%. }"

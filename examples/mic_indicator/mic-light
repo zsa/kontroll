@@ -1,0 +1,60 @@
+#!/bin/bash
+# mic-light: light one keyboard key while any app is recording from a microphone.
+# Linux, with PipeWire (pipewire-pulse) or PulseAudio. Needs `pactl` and Kontroll
+# 2.0 or later. https://writewithout.ink/recipes/mic-indicator/
+
+KONTROLL="$HOME/.local/bin/kontroll"   # from `command -v kontroll`
+LED=17                                 # LED number from the LED index map
+COLOR="ff0000"                         # no "#"
+RELIGHT=10                             # seconds between re-lighting the key while the mic is on
+
+light() {
+  "$KONTROLL" set-rgb --led "$LED" --color "$COLOR" > /dev/null
+  # Whole keyboard instead: "$KONTROLL" set-rgb-all --color "$COLOR" > /dev/null
+}
+
+export LC_ALL=C   # pactl translates its messages; keep them in English for matching
+
+# True if any recording stream is attached to a real source. Sources whose names end
+# in ".monitor" capture what your speakers play (screen recorders use them), so
+# they don't count as the microphone.
+mic_in_use() {
+  awk -F'\t' '
+    FILENAME == ARGV[1] { if ($2 ~ /\.monitor$/) monitor[$1] = 1; next }
+    !($2 in monitor) { found = 1 }
+    END { exit !found }
+  ' <(pactl list short sources) <(pactl list short source-outputs)
+}
+
+state=off
+update() {
+  local now=off
+  mic_in_use && now=on
+  [[ "$now" == "$state" ]] && return
+  if [[ "$now" == on ]]; then
+    light && state=on
+  else
+    "$KONTROLL" restore-rgb-leds > /dev/null && state=off
+  fi
+  # If Kontroll fails (keyboard unplugged), the state stays the same, so the
+  # next change tries again.
+}
+
+while true; do
+  # Start listening before the first check. The last line marks where pactl stopped.
+  exec 3< <(pactl subscribe; echo "pactl stopped")
+  update
+  while true; do
+    if read -r -t "$RELIGHT" line <&3; then
+      [[ "$line" == "pactl stopped" ]] && break
+      [[ "$line" == *" on source-output #"* ]] && update
+    else
+      # No event for RELIGHT seconds. While the mic is on, light the key again: if
+      # another recipe, such as the focus timer, put your normal lighting back,
+      # that turned the key off too.
+      [[ "$state" == on ]] && light
+    fi
+  done
+  exec 3<&-
+  sleep 5   # pactl stops when the audio server restarts; wait, then listen again
+done
