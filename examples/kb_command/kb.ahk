@@ -1,7 +1,18 @@
 #Requires AutoHotkey v2.0
 #SingleInstance Force
 
-Kontroll := EnvGet("USERPROFILE") "\kontroll\kontroll.exe"   ; where you put kontroll.exe
+Kontroll := EnvGet("USERPROFILE") "\kontroll\kontroll.exe"   ; where you put kontroll.exe (or on your PATH)
+; If kontroll.exe isn't where Kontroll says, use the first one on your PATH.
+if !FileExist(Kontroll) {
+    for dir in StrSplit(EnvGet("PATH"), ";") {
+        dir := RTrim(Trim(dir, ' "'), "\")
+        if (dir != "" && FileExist(dir "\kontroll.exe")) {
+            Kontroll := dir "\kontroll.exe"
+            break
+        }
+    }
+}
+
 Colors := Map("red", "ff0000", "orange", "ff6a00", "yellow", "ffd000", "green", "00c853",
     "teal", "00b3a6", "blue", "0050ff", "purple", "8a2be2", "pink", "ff4fa3",
     "white", "ffffff", "off", "000000")
@@ -9,7 +20,7 @@ Colors := Map("red", "ff0000", "orange", "ff6a00", "yellow", "ffd000", "green", 
 RunKontroll(args) {
     try Run('"' Kontroll '" ' args, , "Hide")
     catch as e
-        MsgBox "Couldn't run Kontroll:`n" e.Message
+        MsgBox "Couldn't run Kontroll at " Kontroll ":`n" e.Message
 }
 
 HexFor(name) {

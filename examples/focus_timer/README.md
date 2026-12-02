@@ -72,8 +72,9 @@ nohup "$HOME/bin/kb-focus" 25 > /dev/null 2>&1 &
 
 ## Windows
 
-Save `kb-focus.ps1` in your user folder, and change `$Kontroll` and `$Leds` at the
-top. Then:
+Save `kb-focus.ps1` in your user folder, and change `$Leds` at the top. It finds
+`kontroll.exe` in `%USERPROFILE%\kontroll` or on your `PATH`; if yours is
+somewhere else, change `$Kontroll` too. Then:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME\kb-focus.ps1" 1

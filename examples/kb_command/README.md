@@ -54,8 +54,9 @@ typed text as `$1`) and a notification. The script reads two workflow variables,
 
 ### Windows
 
-Save `kb.ahk`, change `Kontroll` at the top to where you put `kontroll.exe`, and
-double-click the file. Ctrl+Alt+Shift+K opens a box to type a command in, and the
+Save `kb.ahk` and double-click the file. It finds `kontroll.exe` in
+`%USERPROFILE%\kontroll` or on your `PATH`; if yours is somewhere else, change
+`Kontroll` at the top first. Ctrl+Alt+Shift+K opens a box to type a command in, and the
 last two lines are example scenes with their own hotkeys. This version takes layer
 numbers only, not names.
 

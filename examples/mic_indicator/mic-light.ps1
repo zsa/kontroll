@@ -1,9 +1,18 @@
 # mic-light.ps1: light one keyboard key while any app is using the microphone.
 # Needs Kontroll 2.0 or later.
-$Kontroll = "$HOME\kontroll\kontroll.exe"   # where you put kontroll.exe
+$Kontroll = "$HOME\kontroll\kontroll.exe"   # where you put kontroll.exe (or on your PATH)
 $Led      = 17                              # LED number from the LED index map
 $Color    = 'ff0000'                        # no "#"
 $Relight  = 10                              # seconds between re-lighting the key while the mic is on
+
+# If kontroll.exe isn't where $Kontroll says, use the first one on your PATH.
+if (-not (Test-Path $Kontroll -PathType Leaf)) {
+  $Kontroll = Get-Command kontroll.exe -CommandType Application -ErrorAction SilentlyContinue |
+    Select-Object -First 1 -ExpandProperty Source
+}
+if (-not $Kontroll) {
+  throw 'Kontroll not found. Change $Kontroll at the top of this script to where kontroll.exe is, or put it on your PATH.'
+}
 
 function Set-MicLight {
   & $Kontroll set-rgb --led $Led --color $Color | Out-Null

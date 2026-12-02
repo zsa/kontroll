@@ -3,7 +3,7 @@
 #        kb-focus.ps1 stop  stop the session and restore the lighting
 param([string]$Minutes = '25')
 
-$Kontroll = "$HOME\kontroll\kontroll.exe"          # where you put kontroll.exe
+$Kontroll = "$HOME\kontroll\kontroll.exe"          # where you put kontroll.exe (or on your PATH)
 $Leds     = 0, 1, 2, 3, 4, 5, 26, 27, 28, 29, 30, 31   # Voyager top row
 $Fill     = 'ff6a00'   # orange: time that has passed
 $Empty    = '1a1a1a'   # dim grey: time still to go
@@ -11,7 +11,32 @@ $Done     = '00c853'   # green: the flash at the end
 $Repaint  = 15         # seconds between repaints of the whole row
 $PidFile  = Join-Path $env:TEMP 'kb-focus.pid'
 
+# If kontroll.exe isn't where $Kontroll says, use the first one on your PATH.
+if (-not (Test-Path $Kontroll -PathType Leaf)) {
+  $Kontroll = Get-Command kontroll.exe -CommandType Application -ErrorAction SilentlyContinue |
+    Select-Object -First 1 -ExpandProperty Source
+}
+if (-not $Kontroll) {
+  throw 'Kontroll not found. Change $Kontroll at the top of this script to where kontroll.exe is, or put it on your PATH.'
+}
+
 function k { & $Kontroll @args | Out-Null }
+
+# Paints the row: the first $filled keys orange, the rest dim grey.
+function Paint-Row([int]$filled) {
+  for ($i = 0; $i -lt $Leds.Count; $i++) {
+    $color = if ($i -lt $filled) { $Fill } else { $Empty }
+    k set-rgb --led $Leds[$i] --color $color
+  }
+}
+
+# Times are in ms since $start, by the clock, so the time spent talking to the
+# keyboard doesn't make the session run long.
+function Get-Elapsed { ([DateTime]::UtcNow - $start).TotalMilliseconds }
+function Wait-Until([double]$ms) {
+  $d = $ms - (Get-Elapsed)
+  if ($d -gt 0) { Start-Sleep -Milliseconds ([int]$d) }
+}
 
 function Stop-Running {
   if (-not (Test-Path $PidFile)) { return }
@@ -36,22 +61,7 @@ if (-not [int]::TryParse($Minutes, [ref]$m) -or $m -lt 1) {
 Stop-Running
 Set-Content $PidFile $PID
 try {
-  # Paints the row: the first $filled keys orange, the rest dim grey.
-  function Paint-Row([int]$filled) {
-    for ($i = 0; $i -lt $Leds.Count; $i++) {
-      $color = if ($i -lt $filled) { $Fill } else { $Empty }
-      k set-rgb --led $Leds[$i] --color $color
-    }
-  }
-  # Times are in ms since the start, by the clock, so the time spent talking to
-  # the keyboard doesn't make the session run long.
   $start = [DateTime]::UtcNow
-  function Get-Elapsed { ([DateTime]::UtcNow - $start).TotalMilliseconds }
-  function Wait-Until([double]$ms) {
-    $d = $ms - (Get-Elapsed)
-    if ($d -gt 0) { Start-Sleep -Milliseconds ([int]$d) }
-  }
-
   k set-rgb-all --color 000000
   Paint-Row 0
 

@@ -65,7 +65,8 @@ app is using it, so it needs no microphone permission.
 ### Windows
 
 Save `mic-light.ps1` in a folder of its own, such as
-`%LOCALAPPDATA%\kb-recipes`, change the settings at the top, and run it:
+`%LOCALAPPDATA%\kb-recipes`, and change the settings at the top (`$Kontroll` only if
+`kontroll.exe` isn't in `%USERPROFILE%\kontroll` or on your `PATH`). Then run it:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\kb-recipes\mic-light.ps1"
