@@ -1,0 +1,119 @@
+#!/bin/bash
+# kb-focus: fills a row of keys over a focus session, then flashes.
+# Works on macOS and Linux. https://writewithout.ink/recipes/focus-timer/
+# Usage: kb-focus 25    start a 25-minute session
+#        kb-focus stop  stop the session and restore the lighting
+
+KONTROLL="/usr/local/bin/kontroll"      # from `which kontroll`
+LEDS=(0 1 2 3 4 5 26 27 28 29 30 31)    # Voyager top row
+FILL="ff6a00"                           # orange: time that has passed
+EMPTY="1a1a1a"                          # dim grey: time still to go
+DONE="00c853"                           # green: the flash at the end
+REPAINT=15                              # seconds between repaints of the whole row
+PIDFILE="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/kb-focus.pid"
+
+# Runs Kontroll quietly. On a Mac, only one program can have the keyboard open at a
+# time, so if another Kontroll command has it (the mic indicator, say), wait a
+# moment and try again.
+k() {
+  local err tries=0
+  until err=$("$KONTROLL" "$@" 2>&1 > /dev/null); do
+    if [[ "$err" != *"exclusive access"* ]] || (( ++tries >= 10 )); then
+      echo "$err" >&2
+      return 1
+    fi
+    sleep 0.2
+  done
+}
+
+# True while process $1 is a kb-focus session. A finished one that hasn't been
+# cleaned up yet (a zombie) no longer shows its command, so it doesn't count.
+is_session() { ps -p "$1" -o command= 2> /dev/null | grep -q kb-focus; }
+
+stop_running() {
+  [[ -f "$PIDFILE" ]] || return
+  local pid
+  pid=$(cat "$PIDFILE")
+  # Only stop the process if it's still a kb-focus session.
+  if is_session "$pid"; then
+    kill "$pid"
+    # Wait while it puts the lighting back (up to 5 seconds), so the two don't
+    # reach for the keyboard at the same time.
+    local i=0
+    while is_session "$pid" && (( i++ < 50 )); do sleep 0.1; done
+  fi
+  rm -f "$PIDFILE"
+}
+
+if [[ "$1" == "stop" ]]; then
+  stop_running
+  k restore-rgb-leds
+  exit 0
+fi
+
+minutes="${1:-25}"
+if ! [[ "$minutes" =~ ^[0-9]+$ ]] || (( minutes < 1 )); then
+  echo "Usage: kb-focus <minutes> | kb-focus stop" >&2
+  exit 1
+fi
+
+stop_running
+echo $$ > "$PIDFILE"
+trap 'k restore-rgb-leds; rm -f "$PIDFILE"; exit' INT TERM
+
+# Paints the row: the first $1 keys orange, the rest dim grey.
+paint_row() {
+  local i=0 led
+  for led in "${LEDS[@]}"; do
+    if (( i++ < $1 )); then k set-rgb --led "$led" --color "$FILL"
+    else k set-rgb --led "$led" --color "$EMPTY"; fi
+  done
+}
+
+# Times are in tenths of a second since the start, by the clock, so the time spent
+# talking to the keyboard doesn't make the session run long.
+start=$(date +%s)
+elapsed() { echo $(( ($(date +%s) - start) * 10 )); }
+pause_until() {
+  local d=$(( $1 - $(elapsed) ))
+  # `wait` lets `kb-focus stop` interrupt the sleep at once.
+  if (( d > 0 )); then sleep "$(( d / 10 )).$(( d % 10 ))" & wait $!; fi
+}
+
+k set-rgb-all --color 000000
+paint_row 0
+
+# One more key fills every (session length / number of keys). In between, the
+# whole row is repainted every REPAINT seconds: if another recipe, such as the mic
+# indicator, puts your normal lighting back, that wipes the row, and this brings
+# it back.
+count=${#LEDS[@]}
+total=$(( minutes * 600 ))
+filled=0
+next_repaint=$(( REPAINT * 10 ))
+while (( filled < count )); do
+  next_fill=$(( total * (filled + 1) / count ))
+  if (( next_fill <= next_repaint )); then
+    pause_until "$next_fill"
+    k set-rgb --led "${LEDS[filled]}" --color "$FILL"
+    filled=$(( filled + 1 ))
+  else
+    pause_until "$next_repaint"
+    paint_row "$filled"
+    next_repaint=$(( $(elapsed) + REPAINT * 10 ))
+  fi
+done
+
+for _ in 1 2 3; do
+  k set-rgb-all --color "$DONE"; sleep 0.4
+  k set-rgb-all --color 000000; sleep 0.4
+done
+k restore-rgb-leds
+rm -f "$PIDFILE"
+
+# A desktop notification: osascript on macOS, notify-send on Linux.
+if command -v osascript > /dev/null; then
+  osascript -e 'display notification "Time for a break." with title "Focus session done"'
+elif command -v notify-send > /dev/null; then
+  notify-send "Focus session done" "Time for a break."
+fi
