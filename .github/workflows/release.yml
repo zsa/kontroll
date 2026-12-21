@@ -12,7 +12,7 @@ env:
   CARGO_TERM_COLOR: always
   CN_APPLICATION: zsa-technology-labs-inc/io-zsa-kontroll
   # zsa/zapp commit the path dependencies in Cargo.toml build against.
-  ZAPP_REF: b05dc121c9028b30cb5c30177f45e50ec083f0dc
+  ZAPP_REF: 954dbf34ca99a145817c6c15df04b998e309ab71
 
 # Kontroll is checked out into kontroll/ and zsa/zapp into zapp/, side by side,
 # for the `path = "../zapp/..."` dependencies.
